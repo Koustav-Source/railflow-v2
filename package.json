@@ -1,0 +1,41 @@
+{
+  "name": "railflow-v2",
+  "version": "2.1.1",
+  "description": "RailFlow — Real-time Railway Level Crossing Monitoring System for West Bengal",
+  "main": "backend/server.js",
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "scripts": {
+    "start":       "node backend/server.js",
+    "dev":         "nodemon backend/server.js",
+    "seed:clear":  "node -e \"require('./backend/config/db')().then(()=>{const m=require('mongoose');Promise.all([m.model('Crossing',new m.Schema({},{strict:false})).deleteMany({}),m.model('ClosureEvent',new m.Schema({},{strict:false})).deleteMany({}),m.model('TrainSchedule',new m.Schema({},{strict:false})).deleteMany({})]).then(()=>{console.log('DB cleared');process.exit(0)}).catch(e=>{console.error(e);process.exit(1)})})\"",
+    "hash-password": "node -e \"const b=require('bcryptjs');const p=process.argv[2];if(!p){console.error('Usage: npm run hash-password -- yourpassword');process.exit(1);}b.hash(p,12).then(h=>{console.log('\\nBcrypt hash:\\n'+h+'\\n\\nAdd this to .env as:\\nADMIN_PASSWORD_HASH='+h+'\\n');process.exit(0);})\"",
+    "test":        "echo \"Tests: see docs/TESTING.md for test setup instructions\" && exit 0",
+    "docker:up":   "docker compose -f docker/docker-compose.yml up -d",
+    "docker:down": "docker compose -f docker/docker-compose.yml down",
+    "docker:logs": "docker compose -f docker/docker-compose.yml logs -f app"
+  },
+  "dependencies": {
+    "bcryptjs":        "^2.4.3",
+    "compression":     "^1.7.4",
+    "cors":            "^2.8.5",
+    "dotenv":          "^16.3.1",
+    "express":         "^4.18.2",
+    "express-rate-limit": "^7.1.5",
+    "express-session": "^1.17.3",
+    "mongoose":        "^8.0.3",
+    "socket.io":       "^4.7.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  },
+  "keywords": [
+    "railway", "level-crossing", "iot", "real-time", "west-bengal",
+    "kolkata", "smart-city", "socket.io", "mongodb", "node"
+  ],
+  "author": "RailFlow Development Team",
+  "license": "UNLICENSED",
+  "private": true
+}

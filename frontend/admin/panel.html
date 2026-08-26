@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>RailFlow — Operations Control Center</title>
+
+  <!--
+    CRITICAL-04 FIX: Cache-busting applied to all local JS and CSS files.
+    The ?v= query string forces browsers to re-fetch the file after every
+    deployment. In a production CI/CD pipeline, replace the static version
+    string with a build hash (e.g. from git commit SHA or webpack contenthash).
+    Current version: 2.1.1 (post-audit patch)
+  -->
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Bebas+Neue&display=swap" rel="stylesheet"/>
+
+  <!-- Third-party libraries (CDN — these are already versioned/cached correctly) -->
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+
+  <!-- Admin panel CSS — cache-busted -->
+  <link rel="stylesheet" href="../css/admin-panel.css?v=2.1.1"/>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════
+     SIDEBAR
+════════════════════════════════════════════════════════════ -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon">
+      <span class="rail-line"></span>
+      <span class="rail-line"></span>
+      <span class="rail-line"></span>
+    </div>
+    <div class="logo-text">
+      <span class="logo-name">RailFlow</span>
+      <span class="logo-tag">Operations</span>
+    </div>
+  </div>
+
+  <nav class="sidebar-nav">
+    <div class="nav-group-label">Main</div>
+
+    <a class="nav-item active" data-section="overview" onclick="switchSection('overview',this)">
+      <i data-lucide="layout-dashboard"></i>
+      <span>Dashboard</span>
+    </a>
+    <a class="nav-item" data-section="crossings" onclick="switchSection('crossings',this)">
+      <i data-lucide="train-track"></i>
+      <span>Crossings</span>
+      <span class="nav-badge" id="navBadgeCrossings">—</span>
+    </a>
+    <a class="nav-item" data-section="sensors" onclick="switchSection('sensors',this)">
+      <i data-lucide="cpu"></i>
+      <span>Sensors</span>
+      <span class="nav-badge warn">!</span>
+    </a>
+    <a class="nav-item" data-section="analytics" onclick="switchSection('analytics',this)">
+      <i data-lucide="bar-chart-3"></i>
+      <span>Analytics</span>
+    </a>
+    <a class="nav-item" data-section="trains" onclick="switchSection('trains',this)">
+      <i data-lucide="train-front"></i>
+      <span>Train Schedule</span>
+    </a>
+
+    <div class="nav-group-label">Operations</div>
+
+    <a class="nav-item" data-section="alerts" onclick="switchSection('alerts',this)">
+      <i data-lucide="bell"></i>
+      <span>Alerts</span>
+      <span class="nav-badge danger" id="navBadgeAlerts">0</span>
+    </a>
+    <a class="nav-item" data-section="activity" onclick="switchSection('activity',this)">
+      <i data-lucide="activity"></i>
+      <span>Activity Log</span>
+    </a>
+    <a class="nav-item" data-section="settings" onclick="switchSection('settings',this)">
+      <i data-lucide="settings"></i>
+      <span>Settings</span>
+    </a>
+
+    <div class="nav-divider"></div>
+
+    <a class="nav-item" href="/">
+      <i data-lucide="monitor"></i>
+      <span>Live Monitor</span>
+    </a>
+    <a class="nav-item danger-item" onclick="logout()">
+      <i data-lucide="log-out"></i>
+      <span>Logout</span>
+    </a>
+  </nav>
+
+  <div class="sidebar-system-status">
+    <div class="sys-row">
+      <span class="sys-dot live"></span>
+      <span>System Online</span>
+    </div>
+    <div class="sys-row">
+      <span class="sys-dot" id="dbDot"></span>
+      <span>MongoDB</span>
+    </div>
+    <div class="sys-row">
+      <span class="sys-dot live"></span>
+      <span>Socket.io</span>
+    </div>
+  </div>
+</aside>
+
+<!-- Sidebar overlay for mobile -->
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     MAIN CONTENT
+════════════════════════════════════════════════════════════ -->
+<div class="main-wrap" id="mainWrap">
+
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="hamburger" id="hamburger" onclick="toggleSidebar()">
+        <i data-lucide="menu"></i>
+      </button>
+      <div class="topbar-breadcrumb">
+        <span class="bc-root">RailFlow</span>
+        <i data-lucide="chevron-right" class="bc-sep"></i>
+        <span class="bc-current" id="bcCurrent">Dashboard</span>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="search-box">
+        <i data-lucide="search"></i>
+        <input type="text" placeholder="Search crossings, events…" id="globalSearch" oninput="handleSearch(this.value)"/>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="topbar-clock" id="topbarClock">--:--:--</div>
+
+      <div class="health-pill" id="healthPill">
+        <span class="health-dot"></span>
+        <span id="healthLabel">Operational</span>
+      </div>
+
+      <button class="icon-btn" id="notifBtn" onclick="toggleNotifPanel()">
+        <i data-lucide="bell"></i>
+        <span class="icon-btn-badge" id="notifCount">0</span>
+      </button>
+
+      <div class="admin-avatar" title="Admin">
+        <span>A</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ─────────────────────────────────────────────────
+       SECTION: DASHBOARD OVERVIEW
+  ───────────────────────────────────────────────── -->
+  <section class="content-section active" id="section-overview">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Operations Dashboard</h1>
+        <p class="page-subtitle">Real-time overview of all railway level crossings — West Bengal Network</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn-secondary" onclick="loadCrossings()">
+          <i data-lucide="refresh-cw"></i> Refresh
+        </button>
+        <button class="btn-primary" onclick="simulateAll()">
+          <i data-lucide="play"></i> Simulate
+        </button>
+      </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="kpi-grid">
+      <div class="kpi-card" id="kpiTotal">
+        <div class="kpi-icon blue"><i data-lucide="map-pin"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value" id="kpiTotalVal">—</div>
+          <div class="kpi-label">Total Crossings</div>
+          <div class="kpi-sub">West Bengal network</div>
+        </div>
+        <div class="kpi-trend up">+0%</div>
+      </div>
+
+      <div class="kpi-card" id="kpiOpen">
+        <div class="kpi-icon green"><i data-lucide="door-open"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value green" id="kpiOpenVal">—</div>
+          <div class="kpi-label">Gates Open</div>
+          <div class="kpi-sub">Passable now</div>
+        </div>
+        <div class="kpi-sparkbar green" id="sparkOpen"></div>
+      </div>
+
+      <div class="kpi-card" id="kpiClosed">
+        <div class="kpi-icon red"><i data-lucide="x-circle"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value red" id="kpiClosedVal">—</div>
+          <div class="kpi-label">Gates Closed</div>
+          <div class="kpi-sub">Blocking traffic</div>
+        </div>
+        <div class="kpi-sparkbar red" id="sparkClosed"></div>
+      </div>
+
+      <div class="kpi-card" id="kpiClosing">
+        <div class="kpi-icon yellow"><i data-lucide="loader"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value yellow" id="kpiClosingVal">—</div>
+          <div class="kpi-label">Gates Closing</div>
+          <div class="kpi-sub">In transition</div>
+        </div>
+      </div>
+
+      <div class="kpi-card" id="kpiHealth">
+        <div class="kpi-icon cyan"><i data-lucide="shield-check"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value cyan" id="kpiHealthVal">—</div>
+          <div class="kpi-label">System Health</div>
+          <div class="kpi-sub">Network status</div>
+        </div>
+        <div class="kpi-ring" id="healthRing"></div>
+      </div>
+
+      <div class="kpi-card" id="kpiAlerts">
+        <div class="kpi-icon orange"><i data-lucide="alert-triangle"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value orange" id="kpiAlertsVal">0</div>
+          <div class="kpi-label">Active Alerts</div>
+          <div class="kpi-sub">Requires attention</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Crossings overview grid (mini cards) -->
+    <div class="section-header">
+      <h2 class="section-title">Live Crossing Status</h2>
+      <button class="btn-text" onclick="switchSection('crossings',document.querySelector('[data-section=crossings]'))">
+        View All <i data-lucide="arrow-right"></i>
+      </button>
+    </div>
+    <div class="mini-crossing-grid" id="miniCrossingGrid">
+      <div class="mini-loading">
+        <div class="pulse-ring"></div>
+        <span>Loading crossings…</span>
+      </div>
+    </div>
+
+    <!-- Bottom row: Activity feed + System metrics -->
+    <div class="bottom-row">
+      <div class="panel live-feed-panel">
+        <div class="panel-header">
+          <span class="panel-title"><i data-lucide="radio"></i> Live Activity Feed</span>
+          <span class="live-dot-label"><span class="live-dot"></span>Live</span>
+        </div>
+        <div class="feed-list" id="overviewFeed">
+          <div class="feed-empty">Awaiting events…</div>
+        </div>
+      </div>
+
+      <div class="panel metrics-panel">
+        <div class="panel-header">
+          <span class="panel-title"><i data-lucide="gauge"></i> System Metrics</span>
+        </div>
+        <div class="metrics-list">
+          <div class="metric-row">
+            <span class="metric-label">API Response</span>
+            <div class="metric-bar-wrap"><div class="metric-bar green" style="width:94%"></div></div>
+            <span class="metric-val green">Live</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">Socket Clients</span>
+            <div class="metric-bar-wrap"><div class="metric-bar cyan" style="width:5%"></div></div>
+            <span class="metric-val cyan" id="metricSocketClients">—</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">DB Status</span>
+            <div class="metric-bar-wrap"><div class="metric-bar blue" style="width:100%"></div></div>
+            <span class="metric-val blue" id="metricDbStatus">—</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">Server Uptime</span>
+            <div class="metric-bar-wrap"><div class="metric-bar green" style="width:100%"></div></div>
+            <span class="metric-val green" id="uptimeVal">0s</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">Events Today</span>
+            <div class="metric-bar-wrap"><div class="metric-bar yellow" style="width:0%" id="eventsBar"></div></div>
+            <span class="metric-val yellow" id="eventsToday">0</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────
+       SECTION: CROSSINGS MANAGEMENT
+  ───────────────────────────────────────────────── -->
+  <section class="content-section" id="section-crossings">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Crossing Management</h1>
+        <p class="page-subtitle">View, control, and configure all registered level crossings. Status changes broadcast instantly via Socket.io.</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn-primary" onclick="openAddModal()">
+          <i data-lucide="plus"></i> Add Crossing
+        </button>
+        <button class="btn-secondary" onclick="exportCrossingsCSV()">
+          <i data-lucide="download"></i> Export CSV
+        </button>
+        <button class="btn-secondary" onclick="simulateAll()">
+          <i data-lucide="shuffle"></i> Simulate All
+        </button>
+        <button class="btn-success" onclick="setAllOpen()">
+          <i data-lucide="check-circle"></i> Open All
+        </button>
+        <button class="btn-danger" onclick="setAllClosed()">
+          <i data-lucide="x-circle"></i> Close All
+        </button>
+      </div>
+    </div>
+
+    <!-- Table toolbar -->
+    <div class="table-toolbar">
+      <div class="toolbar-left">
+        <div class="filter-group">
+          <button class="filter-btn active" onclick="filterTable('ALL',this)">All</button>
+          <button class="filter-btn" onclick="filterTable('OPEN',this)">Open</button>
+          <button class="filter-btn" onclick="filterTable('CLOSING',this)">Closing</button>
+          <button class="filter-btn" onclick="filterTable('CLOSED',this)">Closed</button>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <span class="table-count" id="tableCount">0 crossings</span>
+      </div>
+    </div>
+
+    <!-- Data table -->
+    <div class="data-table-wrap">
+      <table class="data-table" id="crossingsTable">
+        <thead>
+          <tr>
+            <th class="sortable" onclick="apSortTable('crossingId')">Crossing ID <i data-lucide="arrow-up-down"></i></th>
+            <th class="sortable" onclick="apSortTable('location')">Location <i data-lucide="arrow-up-down"></i></th>
+            <th class="sortable" onclick="apSortTable('status')">Status <i data-lucide="arrow-up-down"></i></th>
+            <th>Traffic Level</th>
+            <th class="sortable" onclick="apSortTable('avgClosureTime')">Avg Closure <i data-lucide="arrow-up-down"></i></th>
+            <th class="sortable" onclick="apSortTable('totalClosures')">Total Closures <i data-lucide="arrow-up-down"></i></th>
+            <th class="sortable" onclick="apSortTable('lastUpdated')">Last Updated <i data-lucide="arrow-up-down"></i></th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <tr><td colspan="8" class="loading-row">
+            <div class="table-loading"><div class="pulse-ring small"></div> Loading crossings…</div>
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pagination-bar">
+      <span class="pagination-info" id="paginationInfo">Showing all crossings</span>
+      <div class="pagination-controls">
+        <button class="page-btn" id="pagePrev" onclick="apChangePage(-1)"><i data-lucide="chevron-left"></i></button>
+        <span class="page-current" id="pageCurrent">1 / 1</span>
+        <button class="page-btn" id="pageNext" onclick="apChangePage(1)"><i data-lucide="chevron-right"></i></button>
+        <select class="select-input" id="pageSize" onchange="apChangePageSize()">
+          <option value="5">5 / page</option>
+          <option value="10" selected>10 / page</option>
+          <option value="25">25 / page</option>
+          <option value="50">50 / page</option>
+          <option value="9999">Show all</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────
+       SECTION: SENSORS
+  ───────────────────────────────────────────────── -->
+  <section class="content-section" id="section-sensors">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Sensor Monitoring</h1>
+        <p class="page-subtitle">Hardware sensor status — physical integration coming soon</p>
+      </div>
+      <div class="page-actions">
+        <span class="integration-badge"><i data-lucide="zap"></i> Hardware Integration Pending</span>
+      </div>
+    </div>
+    <div class="sensor-grid">
+      <!-- IR Sensors -->
+      <div class="sensor-card">
+        <div class="sensor-header">
+          <div class="sensor-icon"><i data-lucide="radio"></i></div>
+          <div><div class="sensor-name">IR Proximity Sensors</div><div class="sensor-id">SEN-IR-001 → SEN-IR-064</div></div>
+          <span class="sensor-badge pending">Pending</span>
+        </div>
+        <div class="sensor-body">
+          <div class="sensor-row"><span>Units Planned</span><span class="sv-blue" id="irPlanned">64</span></div>
+          <div class="sensor-row"><span>Units Active</span><span class="sv-gray">0</span></div>
+          <div class="sensor-row"><span>Protocol</span><span class="sv-cyan">GPIO / I²C</span></div>
+          <div class="sensor-row"><span>Range</span><span class="sv-blue">0–100 cm</span></div>
+        </div>
+        <div class="sensor-footer">
+          <div class="sensor-progress"><div class="sp-fill" style="width:0%"></div></div>
+          <div class="sp-label">0 / 64 connected</div>
+        </div>
+      </div>
+
+      <!-- Ultrasonic Sensors -->
+      <div class="sensor-card">
+        <div class="sensor-header">
+          <div class="sensor-icon orange"><i data-lucide="activity"></i></div>
+          <div><div class="sensor-name">Ultrasonic Sensors</div><div class="sensor-id">SEN-US-001 → SEN-US-064</div></div>
+          <span class="sensor-badge pending">Pending</span>
+        </div>
+        <div class="sensor-body">
+          <div class="sensor-row"><span>Units Planned</span><span class="sv-blue">64</span></div>
+          <div class="sensor-row"><span>Units Active</span><span class="sv-gray">0</span></div>
+          <div class="sensor-row"><span>Protocol</span><span class="sv-cyan">HC-SR04</span></div>
+          <div class="sensor-row"><span>Range</span><span class="sv-blue">2–400 cm</span></div>
+        </div>
+        <div class="sensor-footer">
+          <div class="sensor-progress"><div class="sp-fill green" style="width:0%"></div></div>
+          <div class="sp-label">0 / 64 connected</div>
+        </div>
+      </div>
+
+      <!-- ESP32 Modules -->
+      <div class="sensor-card">
+        <div class="sensor-header">
+          <div class="sensor-icon purple"><i data-lucide="cpu"></i></div>
+          <div><div class="sensor-name">ESP32 Microcontrollers</div><div class="sensor-id">MCU-ESP32-001 → MCU-ESP32-064</div></div>
+          <span class="sensor-badge pending">Pending</span>
+        </div>
+        <div class="sensor-body">
+          <div class="sensor-row"><span>Units Planned</span><span class="sv-blue">64</span></div>
+          <div class="sensor-row"><span>Firmware</span><span class="sv-cyan">v1.0.0-prototype</span></div>
+          <div class="sensor-row"><span>Connectivity</span><span class="sv-blue">Wi-Fi 802.11 b/g/n</span></div>
+          <div class="sensor-row"><span>OTA Updates</span><span class="sv-yellow">Not configured</span></div>
+        </div>
+        <div class="sensor-footer">
+          <div class="sensor-progress"><div class="sp-fill" style="width:0%"></div></div>
+          <div class="sp-label">Software Integration Ready</div>
+        </div>
+      </div>
+
+      <!-- Power Supply -->
+      <div class="sensor-card">
+        <div class="sensor-header">
+          <div class="sensor-icon yellow"><i data-lucide="zap"></i></div>
+          <div><div class="sensor-name">Power Supply Units</div><div class="sensor-id">PWR-001 → PWR-064</div></div>
+          <span class="sensor-badge pending">Pending</span>
+        </div>
+        <div class="sensor-body">
+          <div class="sensor-row"><span>Type</span><span class="sv-blue">5V DC / 2A</span></div>
+          <div class="sensor-row"><span>Backup</span><span class="sv-yellow">Li-Ion (planned)</span></div>
+          <div class="sensor-row"><span>Solar</span><span class="sv-gray">Not integrated</span></div>
+        </div>
+        <div class="sensor-footer">
+          <div class="sensor-progress"><div class="sp-fill yellow" style="width:0%"></div></div>
+          <div class="sp-label">0 / 64 connected</div>
+        </div>
+      </div>
+
+      <!-- Servo Motors -->
+      <div class="sensor-card">
+        <div class="sensor-header">
+          <div class="sensor-icon cyan"><i data-lucide="settings"></i></div>
+          <div><div class="sensor-name">Servo Gate Motors</div><div class="sensor-id">SRV-001 → SRV-064</div></div>
+          <span class="sensor-badge pending">Pending</span>
+        </div>
+        <div class="sensor-body">
+          <div class="sensor-row"><span>Type</span><span class="sv-blue">SG90 / MG996R</span></div>
+          <div class="sensor-row"><span>Protocol</span><span class="sv-cyan">PWM</span></div>
+          <div class="sensor-row"><span>Control</span><span class="sv-green">Software ready</span></div>
+        </div>
+        <div class="sensor-footer">
+          <div class="sensor-progress"><div class="sp-fill green" style="width:0%"></div></div>
+          <div class="sp-label">0 / 64 connected</div>
+        </div>
+      </div>
+
+      <!-- Communication -->
+      <div class="sensor-card">
+        <div class="sensor-header">
+          <div class="sensor-icon red"><i data-lucide="wifi"></i></div>
+          <div><div class="sensor-name">Communication Layer</div><div class="sensor-id">NET-MQTT / WebSocket</div></div>
+          <span class="sensor-badge ready">Software Ready</span>
+        </div>
+        <div class="sensor-body">
+          <div class="sensor-row"><span>Protocol</span><span class="sv-blue">Socket.io / MQTT</span></div>
+          <div class="sensor-row"><span>Server</span><span class="sv-green">Running</span></div>
+          <div class="sensor-row"><span>Encryption</span><span class="sv-yellow">TLS (production)</span></div>
+        </div>
+        <div class="sensor-footer">
+          <div class="sensor-progress"><div class="sp-fill green" style="width:100%"></div></div>
+          <div class="sp-label">Software Integration Ready</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────
+       SECTION: ANALYTICS
+  ───────────────────────────────────────────────── -->
+  <section class="content-section" id="section-analytics">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Network Analytics</h1>
+        <p class="page-subtitle">24-hour closure data, traffic patterns, and network performance metrics</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn-secondary" onclick="exportEventsCSV()">
+          <i data-lucide="download"></i> Export Events
+        </button>
+        <button class="btn-secondary" onclick="apLoadAnalytics()">
+          <i data-lucide="refresh-cw"></i> Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- Network Totals -->
+    <div class="analytics-totals-row">
+      <div class="kpi-card">
+        <div class="kpi-icon red"><i data-lucide="x-circle"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value red" id="totalClosures24h">—</div>
+          <div class="kpi-label">Closures (24h)</div>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon yellow"><i data-lucide="clock"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value yellow" id="totalAvgDuration">—</div>
+          <div class="kpi-label">Avg Duration</div>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon green"><i data-lucide="activity"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value green" id="totalActiveCrossings">—</div>
+          <div class="kpi-label">Active Crossings</div>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon blue"><i data-lucide="train-front"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-value" id="totalTrains">—</div>
+          <div class="kpi-label">Scheduled Trains</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="analytics-top-row">
+      <div class="panel chart-panel">
+        <div class="panel-header">
+          <span class="panel-title"><i data-lucide="bar-chart-3"></i> Hourly Closures (24h)</span>
+        </div>
+        <div class="chart-container">
+          <canvas id="adminHourlyChart"></canvas>
+        </div>
+      </div>
+      <div class="panel chart-panel small">
+        <div class="panel-header">
+          <span class="panel-title"><i data-lucide="pie-chart"></i> Status Distribution</span>
+        </div>
+        <div class="chart-container doughnut-wrap">
+          <canvas id="adminStatusChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title"><i data-lucide="table"></i> Per-Crossing Summary</span>
+      </div>
+      <div id="adminSummaryTable" style="padding: 0 0.25rem 1rem;"></div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────
+       SECTION: TRAIN SCHEDULE
+  ───────────────────────────────────────────────── -->
+  <section class="content-section" id="section-trains">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Train Schedule</h1>
+        <p class="page-subtitle">Scheduled trains and their affected level crossings on the West Bengal network</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn-secondary" id="seedTrainsBtn" onclick="apSeedTrains()">
+          <i data-lucide="database"></i> Seed Train Data
+        </button>
+        <button class="btn-secondary" onclick="apLoadTrains()">
+          <i data-lucide="refresh-cw"></i> Refresh
+        </button>
+      </div>
+    </div>
+    <div class="train-grid" id="trainGrid">
+      <div class="mini-loading">
+        <div class="pulse-ring"></div>
+        <span>Loading schedule…</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────
+       SECTION: ALERTS
+  ───────────────────────────────────────────────── -->
+  <section class="content-section" id="section-alerts">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Alert Center</h1>
+        <p class="page-subtitle">Auto-generated alerts based on live crossing behaviour and system status</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn-secondary" onclick="clearAlerts()">
+          <i data-lucide="trash-2"></i> Clear All
+        </button>
+      </div>
+    </div>
+
+    <div class="alerts-stats-row">
+      <div class="alert-stat-card critical">
+        <div class="asc-val" id="alertCritical">0</div>
+        <div class="asc-label">Critical</div>
+      </div>
+      <div class="alert-stat-card high">
+        <div class="asc-val" id="alertHigh">0</div>
+        <div class="asc-label">High</div>
+      </div>
+      <div class="alert-stat-card medium">
+        <div class="asc-val" id="alertMedium">0</div>
+        <div class="asc-label">Medium</div>
+      </div>
+      <div class="alert-stat-card low">
+        <div class="asc-val" id="alertLow">0</div>
+        <div class="asc-label">Low</div>
+      </div>
+    </div>
+
+    <div class="alerts-list" id="alertsList">
+      <div class="feed-empty">No alerts. All systems nominal.</div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────
+       SECTION: ACTIVITY LOG
+  ───────────────────────────────────────────────── -->
+  <section class="content-section" id="section-activity">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Activity Log</h1>
+        <p class="page-subtitle">Full audit trail of real-time crossing state transitions and system events</p>
+      </div>
+      <div class="page-actions">
+        <select class="select-input" id="activityFilter" onchange="filterActivity()">
+          <option value="ALL">All Events</option>
+          <option value="OPEN">OPEN</option>
+          <option value="CLOSING">CLOSING</option>
+          <option value="CLOSED">CLOSED</option>
+          <option value="SYS">System</option>
+        </select>
+        <button class="btn-secondary" onclick="clearActivityLog()">
+          <i data-lucide="trash-2"></i> Clear
+        </button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="activity-log-list" id="activityLogList">
+        <div class="feed-empty">No events recorded yet.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────
+       SECTION: SETTINGS
+  ───────────────────────────────────────────────── -->
+  <section class="content-section" id="section-settings">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">System Settings</h1>
+        <p class="page-subtitle">Backend configuration, simulator parameters, and platform information</p>
+      </div>
+    </div>
+    <div class="settings-grid">
+      <div class="panel settings-panel">
+        <div class="panel-header"><span class="panel-title"><i data-lucide="server"></i> Backend Configuration</span></div>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div><div class="setting-name">API Base URL</div><div class="setting-desc">REST API endpoint root</div></div>
+            <span class="setting-value">/api</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">WebSocket</div><div class="setting-desc">Real-time event channel</div></div>
+            <span class="setting-badge live">Socket.io Active</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Database</div><div class="setting-desc">Primary data store</div></div>
+            <span class="setting-value">MongoDB</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Compression</div><div class="setting-desc">HTTP response compression</div></div>
+            <span class="setting-badge live">Gzip Enabled</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Rate Limiting</div><div class="setting-desc">API abuse protection</div></div>
+            <span class="setting-value">240 req/min</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Session Cookie</div><div class="setting-desc">Security settings</div></div>
+            <span class="setting-value">httpOnly + SameSite</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel settings-panel">
+        <div class="panel-header"><span class="panel-title"><i data-lucide="play-circle"></i> Simulator Parameters</span></div>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div><div class="setting-name">Cycle</div><div class="setting-desc">State machine flow</div></div>
+            <span class="setting-value">OPEN→CLOSING→CLOSED→OPEN</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Open Duration</div><div class="setting-desc">Time crossing stays open</div></div>
+            <span class="setting-value">8–20 seconds</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Closing Duration</div><div class="setting-desc">Transition period</div></div>
+            <span class="setting-value">3 seconds</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Closed Duration</div><div class="setting-desc">Time gate stays closed</div></div>
+            <span class="setting-value">10–25 seconds</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Stagger Offset</div><div class="setting-desc">Per-crossing start delay</div></div>
+            <span class="setting-value">4s per crossing</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel settings-panel full-width">
+        <div class="panel-header"><span class="panel-title"><i data-lucide="info"></i> Platform Information</span></div>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div><div class="setting-name">Platform</div><div class="setting-desc">System name and version</div></div>
+            <span class="setting-value">RailFlow v2.1.1 (Audit Patch)</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Network Coverage</div><div class="setting-desc">Level crossings registered</div></div>
+            <span class="setting-value" id="settingCoverage">— crossings</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Frontend Stack</div></div>
+            <span class="setting-value">HTML5 · Vanilla JS · Leaflet.js · Chart.js · Socket.io</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Backend Stack</div></div>
+            <span class="setting-value">Node.js · Express · MongoDB · Socket.io</span>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-name">Health Check</div><div class="setting-desc">For uptime monitors / load balancers</div></div>
+            <a href="/api/health" target="_blank" class="setting-value" style="color:var(--acc-cyan);text-decoration:none">/api/health ↗</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div><!-- /.main-wrap -->
+
+<!-- ══════════════════════════════════════════
+     NOTIFICATION PANEL
+════════════════════════════════════════════ -->
+<div class="notif-panel" id="notifPanel">
+  <div class="notif-panel-header">
+    Notifications
+    <button onclick="document.getElementById('notifPanel').classList.remove('open')">
+      <i data-lucide="x"></i>
+    </button>
+  </div>
+  <div class="notif-list" id="notifList">
+    <div class="notif-item">
+      <div class="notif-dot"></div>
+      <div>
+        <div class="notif-title">System initialized</div>
+        <div class="notif-time">Just now</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     MODALS — Edit Crossing
+════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modalOverlay" onclick="closeModal(event)">
+  <div class="enterprise-modal">
+    <div class="modal-header">
+      <div class="modal-title-row">
+        <div class="modal-icon"><i data-lucide="edit-3"></i></div>
+        <div>
+          <div class="modal-title">EDIT CROSSING</div>
+          <div class="modal-subtitle" id="modalId">—</div>
+        </div>
+      </div>
+      <button class="modal-close" onclick="document.getElementById('modalOverlay').classList.remove('open'); editingId=null;">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="map-pin"></i> Location Name</label>
+          <input class="form-input" type="text" id="editLocation" placeholder="e.g. Ballygunge Level Crossing"/>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="clock"></i> Avg Closure Time (seconds)</label>
+          <input class="form-input" type="number" id="editAvgTime" placeholder="120" min="1"/>
+        </div>
+      </div>
+      <div class="form-row two-col">
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="navigation"></i> Latitude</label>
+          <input class="form-input" type="number" id="editLat" placeholder="22.5726" step="0.0001"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="navigation-2"></i> Longitude</label>
+          <input class="form-input" type="number" id="editLng" placeholder="88.3639" step="0.0001"/>
+        </div>
+      </div>
+      <div class="modal-feedback" id="modalFeedback"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-secondary" onclick="document.getElementById('modalOverlay').classList.remove('open'); editingId=null;">Cancel</button>
+      <button class="btn-primary" id="saveBtn" onclick="saveEdit()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL — Status Change -->
+<div class="modal-overlay" id="statusOverlay" onclick="closeStatusModal(event)">
+  <div class="enterprise-modal">
+    <div class="modal-header">
+      <div class="modal-title-row">
+        <div class="modal-icon yellow"><i data-lucide="toggle-left"></i></div>
+        <div>
+          <div class="modal-title">CHANGE STATUS</div>
+          <div class="modal-subtitle" id="statusModalId">—</div>
+        </div>
+      </div>
+      <button class="modal-close" onclick="document.getElementById('statusOverlay').classList.remove('open'); statusTargetId=null;">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-desc">Select the new gate status. Change broadcasts to all connected clients instantly.</p>
+      <div class="status-options">
+        <button class="status-opt open" onclick="applyStatus('OPEN')">
+          <span class="status-opt-dot"></span>
+          <div><div class="status-opt-name">OPEN</div><div class="status-opt-desc">Gate raised — road traffic can pass</div></div>
+        </button>
+        <button class="status-opt closing" onclick="applyStatus('CLOSING')">
+          <span class="status-opt-dot"></span>
+          <div><div class="status-opt-name">CLOSING</div><div class="status-opt-desc">Gate lowering — train approaching</div></div>
+        </button>
+        <button class="status-opt closed" onclick="applyStatus('CLOSED')">
+          <span class="status-opt-dot"></span>
+          <div><div class="status-opt-name">CLOSED</div><div class="status-opt-desc">Gate down — road blocked</div></div>
+        </button>
+      </div>
+      <div class="modal-feedback" id="statusFeedback"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL — Add Crossing -->
+<div class="modal-overlay" id="addOverlay" onclick="closeAddModal(event)">
+  <div class="enterprise-modal">
+    <div class="modal-header">
+      <div class="modal-title-row">
+        <div class="modal-icon"><i data-lucide="plus-circle"></i></div>
+        <div>
+          <div class="modal-title">ADD CROSSING</div>
+          <div class="modal-subtitle">Register a new level crossing</div>
+        </div>
+      </div>
+      <button class="modal-close" onclick="document.getElementById('addOverlay').classList.remove('open');">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="hash"></i> Crossing ID</label>
+          <input class="form-input" type="text" id="addCrossingId" placeholder="e.g. KOL-017 or WB-049"/>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="map-pin"></i> Location Name</label>
+          <input class="form-input" type="text" id="addLocation" placeholder="e.g. Jadavpur Level Crossing"/>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="clock"></i> Avg Closure Time (seconds)</label>
+          <input class="form-input" type="number" id="addAvgTime" value="120" min="1"/>
+        </div>
+      </div>
+      <div class="form-row two-col">
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="navigation"></i> Latitude</label>
+          <input class="form-input" type="number" id="addLat" value="22.5726" step="0.0001"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label"><i data-lucide="navigation-2"></i> Longitude</label>
+          <input class="form-input" type="number" id="addLng" value="88.3639" step="0.0001"/>
+        </div>
+      </div>
+      <div class="modal-feedback" id="addFeedback"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-secondary" onclick="document.getElementById('addOverlay').classList.remove('open');">Cancel</button>
+      <button class="btn-primary" id="addBtn" onclick="submitAddCrossing()">Create Crossing</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     SCRIPTS — cache-busted (CRITICAL-04 fix)
+════════════════════════════════════════════ -->
+<!-- Socket.io client is loaded from CDN above in <head> -->
+
+<!-- Admin core logic (protected file — additive only) -->
+<script src="../js/admin.js?v=2.1.1"></script>
+
+<!-- Enterprise UI layer -->
+<script src="../js/admin-panel.js?v=2.1.1"></script>
+
+<!-- Additive patch: timeout fix + live metrics (append at end) -->
+<script src="../js/admin-panel-patch.js?v=2.1.1"></script>
+
+<script>
+  // Initialise Lucide icons after all scripts load
+  document.addEventListener("DOMContentLoaded", function() {
+    if (window.lucide) lucide.createIcons();
+
+    // Update settings coverage count once crossings load
+    const waitForCrossings = setInterval(function() {
+      if (typeof crossings !== "undefined" && crossings.length > 0) {
+        const el = document.getElementById("settingCoverage");
+        if (el) el.textContent = crossings.length + " crossings";
+        clearInterval(waitForCrossings);
+      }
+    }, 500);
+  });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>RailFlow Admin — Login</title>
+  <!-- CRITICAL-02 FIX: Default credentials NO LONGER displayed in the UI -->
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <style>
+    :root{--bg:#0a0c0f;--panel:#10141a;--card:#141920;--accent:#00bcd4;--closed:#ef5350;--border:#1e2a38;--t1:#e8edf5;--t2:#7a8a9e;--t3:#4a5a6e;--mono:"DM Mono",monospace}
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{
+      background:var(--bg);color:var(--t1);font-family:"Inter",sans-serif;min-height:100vh;
+      display:flex;align-items:center;justify-content:center;
+      background-image:linear-gradient(var(--border) 1px,transparent 1px),linear-gradient(90deg,var(--border) 1px,transparent 1px);
+      background-size:40px 40px;
+    }
+    .box{
+      background:var(--panel);border:1px solid var(--border);border-top:2px solid var(--accent);
+      border-radius:10px;padding:2.5rem 2rem;width:100%;max-width:380px;
+    }
+    .logo{font-family:"Bebas Neue",sans-serif;font-size:2rem;letter-spacing:3px;color:var(--accent);margin-bottom:4px}
+    .sub{font-family:var(--mono);font-size:.65rem;letter-spacing:2px;color:var(--t3);text-transform:uppercase;margin-bottom:2rem}
+    label{display:block;font-family:var(--mono);font-size:.65rem;letter-spacing:2px;text-transform:uppercase;color:var(--t3);margin-bottom:6px}
+    input{
+      width:100%;background:var(--card);border:1px solid var(--border);color:var(--t1);
+      font-family:var(--mono);font-size:.85rem;padding:10px 12px;border-radius:6px;
+      outline:none;margin-bottom:1.1rem;transition:border .2s;
+    }
+    input:focus{border-color:var(--accent)}
+    .btn{
+      width:100%;padding:11px;background:var(--accent);color:#000;font-family:var(--mono);
+      font-size:.8rem;font-weight:500;letter-spacing:2px;text-transform:uppercase;
+      border:none;border-radius:6px;cursor:pointer;transition:opacity .2s;
+    }
+    .btn:hover{opacity:.85}
+    .btn:disabled{opacity:.5;cursor:not-allowed}
+    .err{
+      display:none;background:rgba(239,83,80,.1);border:1px solid var(--closed);
+      color:var(--closed);font-family:var(--mono);font-size:.72rem;
+      padding:8px 12px;border-radius:6px;margin-bottom:1rem;
+    }
+    .back{
+      display:block;text-align:center;margin-top:1.25rem;font-family:var(--mono);
+      font-size:.68rem;color:var(--t3);text-decoration:none;letter-spacing:1px;transition:color .2s;
+    }
+    .back:hover{color:var(--accent)}
+    /* Security notice replacing credential hint */
+    .security-note{
+      margin-top:1.5rem;padding:10px 12px;
+      background:rgba(0,188,212,.06);border:1px solid rgba(0,188,212,.15);
+      border-radius:6px;font-family:var(--mono);font-size:.62rem;color:var(--t3);line-height:1.7;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="logo">RailFlow</div>
+    <div class="sub">Operations Control Center</div>
+
+    <div class="err" id="err">Invalid credentials.</div>
+
+    <label>Username</label>
+    <input type="text" id="user" placeholder="Enter username" autocomplete="username"/>
+
+    <label>Password</label>
+    <input type="password" id="pass" placeholder="Enter password" autocomplete="current-password"/>
+
+    <button class="btn" id="btn" onclick="doLogin()">Sign In</button>
+
+    <a href="/" class="back">← Back to Live Dashboard</a>
+
+    <!-- CRITICAL-02 FIX: Credential hint REMOVED from UI -->
+    <!-- Credentials are set via environment variables on the server -->
+    <div class="security-note">
+      Authorised personnel only.<br/>
+      Contact your system administrator for access credentials.
+    </div>
+  </div>
+
+  <script>
+    // Enter key to submit
+    document.addEventListener("keydown", function(e) {
+      if (e.key === "Enter") doLogin();
+    });
+
+    async function doLogin() {
+      const btn  = document.getElementById("btn");
+      const err  = document.getElementById("err");
+      const user = document.getElementById("user").value.trim();
+      const pass = document.getElementById("pass").value;
+
+      if (!user || !pass) {
+        err.style.display = "block";
+        err.textContent   = "Please enter both username and password.";
+        return;
+      }
+
+      btn.disabled    = true;
+      btn.textContent = "Signing in...";
+      err.style.display = "none";
+
+      try {
+        const res  = await fetch("/admin/login", {
+          method:  "POST",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify({ username: user, password: pass }),
+        });
+        const json = await res.json();
+
+        if (json.success) {
+          window.location.href = "/admin/panel";
+        } else {
+          err.style.display = "block";
+          err.textContent   = "Invalid credentials. Please try again.";
+          // Clear password field on failure
+          document.getElementById("pass").value = "";
+          document.getElementById("pass").focus();
+        }
+      } catch (e) {
+        err.style.display = "block";
+        err.textContent   = "Network error — is the server running?";
+      } finally {
+        btn.disabled    = false;
+        btn.textContent = "Sign In";
+      }
+    }
+  </script>
+</body>
+</html>

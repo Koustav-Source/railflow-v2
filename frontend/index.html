@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RailFlow v2 - Live Crossing Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<header class="site-header">
+  <div class="header-left">
+    <div class="logo-mark">
+      <span class="logo-rail r1"></span>
+      <span class="logo-rail r2"></span>
+      <span class="logo-rail r3"></span>
+    </div>
+    <div>
+      <h1 class="site-title">RailFlow <span class="v2-badge">v2</span></h1>
+      <p class="site-subtitle">Real-Time Level Crossing Monitor - Kolkata</p>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="conn-badge" id="connBadge">
+      <span class="dot" id="connDot"></span>
+      <span id="connLabel">Connecting...</span>
+    </div>
+    <div class="wall-clock" id="clock">--:--:--</div>
+    <a href="/admin/login" class="admin-link">Admin &#8250;</a>
+  </div>
+</header>
+
+<div class="stats-bar">
+  <div class="stat"><span class="sv" id="stTotal">-</span><span class="sl">Crossings</span></div>
+  <div class="sdiv"></div>
+  <div class="stat"><span class="sv green" id="stOpen">-</span><span class="sl">Open</span></div>
+  <div class="sdiv"></div>
+  <div class="stat"><span class="sv yellow" id="stClosing">-</span><span class="sl">Closing</span></div>
+  <div class="sdiv"></div>
+  <div class="stat"><span class="sv red" id="stClosed">-</span><span class="sl">Closed</span></div>
+  <div class="sdiv"></div>
+  <div class="stat"><span class="sv cyan" id="stAvgETO">-</span><span class="sl">Avg ETO</span></div>
+  <div class="sdiv"></div>
+  <div class="header-actions">
+    <button class="btn-sim" id="simBtn" onclick="manualSimulate()">&#8635; Simulate</button>
+    <button class="btn-notif" id="notifBtn" onclick="toggleNotifications()">&#128276; Alerts Off</button>
+  </div>
+</div>
+
+<nav class="tab-nav">
+  <button class="tab active" data-tab="dashboard" onclick="switchTab('dashboard')">Dashboard</button>
+  <button class="tab" data-tab="map" onclick="switchTab('map')">Map View</button>
+  <button class="tab" data-tab="analytics" onclick="switchTab('analytics')">Analytics</button>
+  <button class="tab" data-tab="log" onclick="switchTab('log')">Activity Log</button>
+</nav>
+
+<section class="tab-pane active" id="tab-dashboard">
+  <div class="section-label">Live Crossing Status</div>
+  <div class="cards-grid" id="cardsGrid">
+    <div class="loading-state" id="loadingState">
+      <div class="spinner"></div>
+      <p>Fetching crossing data...</p>
+    </div>
+  </div>
+</section>
+
+<section class="tab-pane" id="tab-map">
+  <div class="section-label">Geographic View - Kolkata Crossings</div>
+  <div id="leaflet-map"></div>
+  <div class="map-legend">
+    <span class="legend-item open">&#9679; Open</span>
+    <span class="legend-item closing">&#9679; Closing</span>
+    <span class="legend-item closed">&#9679; Closed</span>
+  </div>
+</section>
+
+<section class="tab-pane" id="tab-analytics">
+  <div class="analytics-grid">
+    <div class="analytics-card">
+      <div class="section-label">Closures per Hour (Last 24h)</div>
+      <div class="chart-wrap"><canvas id="hourlyChart"></canvas></div>
+    </div>
+    <div class="analytics-card">
+      <div class="section-label">Per-Crossing Summary</div>
+      <div id="summaryTable" class="summary-table-wrap"></div>
+    </div>
+  </div>
+</section>
+
+<section class="tab-pane" id="tab-log">
+  <div class="log-header-row">
+    <div class="section-label">Activity Log</div>
+    <div class="log-controls">
+      <select id="logFilter" onchange="filterLog()">
+        <option value="ALL">All Statuses</option>
+        <option value="OPEN">Open</option>
+        <option value="CLOSING">Closing</option>
+        <option value="CLOSED">Closed</option>
+      </select>
+      <button class="btn-clear" onclick="clearLog()">Clear Log</button>
+    </div>
+  </div>
+  <div class="log-list" id="logList">
+    <div class="log-empty">No activity recorded yet.</div>
+  </div>
+</section>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<footer class="site-footer">
+  RailFlow v2 &copy; 2025 &nbsp;|&nbsp; Auto-simulation active &nbsp;|&nbsp; Real-time via Socket.io
+</footer>
+
+
+<!-- Mobile bottom navigation (hidden on desktop) -->
+<nav class="mobile-bottom-nav" id="mobileBottomNav">
+  <button class="mbn-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+    Dashboard
+  </button>
+  <button class="mbn-item" data-tab="map" onclick="switchTab('map')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 20l-5.447-2.724A1 1 0 0 1 3 16.382V5.618a1 1 0 0 1 1.447-.894L9 7m0 13l6-3m-6-13l6 3m0 0l5.447-2.724A1 1 0 0 1 21 5.618v10.764a1 1 0 0 1-.553.894L15 20m0-13v13"/></svg>
+    Map
+  </button>
+  <button class="mbn-item" data-tab="analytics" onclick="switchTab('analytics')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
+    Analytics
+  </button>
+  <button class="mbn-item" data-tab="log" onclick="switchTab('log')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+    Activity
+  </button>
+</nav>
+
+<script src="js/app.js"></script>
+</body>
+</html>
